@@ -93,15 +93,15 @@
       k.gender = c.gender; k.breed = c.breed; k.color = c.color; k.collarColor = c.collar;
       k.photo = drawCat(c.look);
       k.intakeDate = D(c.litter.intake);
-      k.firstDewormer = D(c.litter.deworm);
-      // Ziggy's dewormer was set by hand to today, so an alert shows.
-      k.dewormerNext = c.name === 'Ziggy' ? T : '';
       k.spayDate = D(c.spay[0]); k.spayTime = c.spay[1]; k.spayNotes = c.spay[2];
-      var fvInt = s.settings.fvrcpIntervalDays;
-      k.fvrcp = [0, 1, 2].map(function (n) {
-        var d = D(c.litter.fv1 + n * fvInt);
-        return { date: d, given: d <= T };
-      });
+      // Doses actually given before today: dewormer every 14 days, distemper every 21
+      // (a couple of days late now and then, so the schedule follows the real dates).
+      var cfg = s.settings, n, off;
+      k.dewormGiven = []; k.fvrcpGiven = [];
+      for (n = 0, off = c.litter.deworm; n < cfg.dewormDoses && off < 0; n++, off += cfg.dewormIntervalDays + (n === 2 ? 2 : 0))
+        k.dewormGiven.push(D(off));
+      for (n = 0, off = c.litter.fv1; n < cfg.fvrcpDoses && off < 0; n++, off += cfg.fvrcpMaxDays)
+        k.fvrcpGiven.push(D(off));
       k.felv = 'Negative'; k.fiv = 'Negative'; k.testDate = D(c.litter.test);
       k.notes = c.notes;
       k.archived = !!c.archived;
@@ -141,11 +141,11 @@
       addDoc(k, 'Intake exam', 'Intake form', k.intakeDate, makePdf('Intake exam — ' + k.name + ' (' + k.cNumber.toUpperCase() + ')', [
         'Date: ' + k.intakeDate, 'Gender: ' + k.gender + '   Breed: ' + k.breed + '   Color: ' + k.color,
         'Weight at intake: ' + Store.fmtWeight(Store.weightsFor(k.id)[0].grams), 'FeLV: Negative   FIV: Negative',
-        'Dewormer (pyrantel) given: ' + k.firstDewormer, 'FVRCP #1 given: ' + k.fvrcp[0].date, 'Notes: ' + k.notes
+        'Dewormer (pyrantel) given: ' + k.dewormGiven[0], 'Distemper (FVRCP) #1 given: ' + k.fvrcpGiven[0], 'Notes: ' + k.notes
       ]), 'application/pdf', 'Demo document');
     });
     var card = drawCat({ bg: '#ffffff', fur: '#cccccc' });
-    addDoc(byName.Mochi, 'Vaccine card', 'Vaccine record', byName.Mochi.fvrcp[0].date, card, 'image/jpeg', 'Photo of the paper card', card);
+    addDoc(byName.Mochi, 'Vaccine card', 'Vaccine record', byName.Mochi.fvrcpGiven[0], card, 'image/jpeg', 'Photo of the paper card', card);
     addDoc(byName.Ziggy, 'Doxycycline prescription', 'Vet record', D(-14), makePdf('Prescription — Ziggy', [
       'Doxycycline 25 mg/ml, 0.4 ml by mouth twice daily for 14 days', 'Give with food', 'Recheck in 2 weeks']), 'application/pdf', 'URI treatment');
     addDoc(null, 'Foster agreement', 'Other', D(-90), makePdf('Foster agreement', [

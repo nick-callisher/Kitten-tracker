@@ -58,7 +58,9 @@
       '<div class="set-card"><h2>Medical schedule</h2>' +
       '<div class="grid2"><label class="field"><span>Dewormer every (days)</span><input type="number" min="1" data-cfg-num="dewormIntervalDays" value="' + cfg.dewormIntervalDays + '"></label>' +
       '<label class="field"><span>Dewormer doses to schedule</span><input type="number" min="1" max="20" data-cfg-num="dewormDoses" value="' + cfg.dewormDoses + '"></label>' +
-      '<label class="field"><span>FVRCP booster every (days)</span><input type="number" min="1" data-cfg-num="fvrcpIntervalDays" value="' + cfg.fvrcpIntervalDays + '"></label>' +
+      '<label class="field"><span>Distemper: next shot window opens after (days)</span><input type="number" min="1" data-cfg-num="fvrcpMinDays" value="' + cfg.fvrcpMinDays + '"></label>' +
+      '<label class="field"><span>Distemper: window closes after (days)</span><input type="number" min="1" data-cfg-num="fvrcpMaxDays" value="' + cfg.fvrcpMaxDays + '"></label>' +
+      '<label class="field"><span>Distemper shots to schedule</span><input type="number" min="1" max="10" data-cfg-num="fvrcpDoses" value="' + cfg.fvrcpDoses + '"></label>' +
       '<label class="field"><span>Warn when due within (days)</span><input type="number" min="0" data-cfg-num="dueSoonDays" value="' + cfg.dueSoonDays + '"></label></div></div>' +
 
       '<div class="set-card"><h2>C numbers</h2><p class="desc">Year used when you type a short C number (e.g. 123 becomes c123-' + esc(cfg.cNumberYear) + ').</p>' +

@@ -94,6 +94,15 @@
     return '<span class="pill ' + st + '">' + esc(text) + '</span>';
   }
 
+  // A due window like "Dec 10 – Dec 17 · open now".
+  function rangeHTML(start, end) {
+    if (!start) return '<span class="pill ok">—</span>';
+    var t = Store.today(), st = Store.rangeStatus(start, end);
+    var rel = t > end ? Store.daysBetween(end, t) + 'd overdue' : t >= start ? 'due now' :
+      'opens in ' + Store.daysBetween(t, start) + 'd';
+    return '<span class="pill ' + st + '">' + esc(Store.fmtDate(start) + ' – ' + Store.fmtDate(end) + ' · ' + rel) + '</span>';
+  }
+
   function options(list, selected) {
     return list.map(function (o) {
       var v = typeof o === 'string' ? o : o.value, l = typeof o === 'string' ? o : o.label;
@@ -105,6 +114,6 @@
     esc: esc, $: $, $all: $all,
     openModal: openModal, closeModal: closeModal, toast: toast,
     resizePhoto: resizePhoto, rotatePhoto: rotatePhoto, photoHTML: photoHTML,
-    dueHTML: dueHTML, options: options
+    dueHTML: dueHTML, rangeHTML: rangeHTML, options: options
   };
 })();

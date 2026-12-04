@@ -16,13 +16,21 @@
     s.kittens.forEach(function (k) {
       if (!Store.isTracked(k)) return;
       var name = esc(k.name || k.cNumber || 'Unnamed');
-      [['Dewormer', Store.nextDewormer(k)], ['Spay/neuter', k.spayDate], ['FVRCP', Store.nextFvrcp(k)]].forEach(function (p) {
+      [['Dewormer', Store.nextDewormer(k)], ['Spay/neuter', k.spayDate]].forEach(function (p) {
         var st = Store.dueStatus(p[1]);
         if (p[0] === 'Spay/neuter' && st === 'over') return; // past appointment, assumed done
         var d = p[1] ? Store.daysBetween(t, p[1]) : 0;
         var txt = '<b>' + name + '</b> ' + p[0] + ' ' + (d < 0 ? Math.abs(d) + 'd overdue' : d === 0 ? 'today' : d === 1 ? 'tomorrow' : 'in ' + d + 'd');
         if (st === 'over') over.push(txt); else if (st === 'soon') soon.push(txt);
       });
+      // Distemper shots are due within a window of dates.
+      var fv = Store.nextFvrcp(k);
+      if (fv) {
+        var fst = Store.rangeStatus(fv.start, fv.end), lbl = '<b>' + name + '</b> Distemper #' + fv.n + ' ';
+        if (fst === 'over') over.push(lbl + Store.daysBetween(fv.end, t) + 'd overdue');
+        else if (fst === 'soon') soon.push(lbl + (t >= fv.start ? 'due now (by ' + Store.fmtDate(fv.end) + ')' :
+          'window opens in ' + Store.daysBetween(t, fv.start) + 'd'));
+      }
     });
     var unweighed = Store.kittensInStage(cfg.chartStageId).filter(function (k) { return !Store.getWeight(k.id, t); })
       .map(function (k) { return esc(k.name || 'Unnamed'); });

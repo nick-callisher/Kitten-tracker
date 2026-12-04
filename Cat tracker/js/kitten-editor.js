@@ -38,7 +38,7 @@
   }
 
   /* ---------- Copy From ----------
-     Copies the shared litter info (stage, intake date, dewormer, FVRCP, FeLV/FIV)
+     Copies the shared litter info (stage, intake date, dewormer, distemper, FeLV/FIV)
      from another kitten in "At home". Never copies: name, C number, gender, breed,
      color, collar color, weight, spay/neuter appointment, notes, photo or documents. */
   function homeStageId() {
@@ -62,19 +62,18 @@
         return '<option value="' + k.id + '">' + esc(Store.kittenLabel(k)) + (i === 0 ? ' — most recent' : '') + '</option>';
       }).join('') + '</select>' +
       '<button class="btn" data-act="copyfrom">Copy</button></div>' +
-      '<div class="field-hint">Copies stage, intake date, dewormer dates, FVRCP vaccines and FeLV/FIV results from a kitten in "' + esc(stName) +
+      '<div class="field-hint">Copies stage, intake date, dewormer doses, distemper shots and FeLV/FIV results from a kitten in "' + esc(stName) +
       '". Name, C number, gender, breed, color, collar, weight, spay/neuter appointment, notes and photo are left alone.</div></div>';
   }
   function copyFrom(id) {
     var src = Store.getKitten(id);
     if (!src) return;
-    if (!isNew && !confirm('Replace this kitten\'s intake date, dewormer, FVRCP and FeLV/FIV info with ' + (src.name || 'that kitten') + '\'s?')) return;
+    if (!isNew && !confirm('Replace this kitten\'s intake date, dewormer, distemper and FeLV/FIV info with ' + (src.name || 'that kitten') + '\'s?')) return;
     stash();
     draft.stageId = src.stageId;
     draft.intakeDate = src.intakeDate;
-    draft.firstDewormer = src.firstDewormer;
-    draft.dewormerNext = src.dewormerNext;
-    draft.fvrcp = JSON.parse(JSON.stringify(src.fvrcp || []));
+    draft.dewormGiven = (src.dewormGiven || []).slice();
+    draft.fvrcpGiven = (src.fvrcpGiven || []).slice();
     draft.felv = src.felv;
     draft.fiv = src.fiv;
     draft.testDate = src.testDate;
@@ -104,24 +103,49 @@
   }
   function onCustomCollar() { setCollar(this.value.toLowerCase()); }
 
-  function scheduleHTML() {
-    var sch = Store.dewormSchedule(draft), next = Store.nextDewormer(draft), t = Store.today();
-    if (!sch.length) return '<div class="field-hint">Enter the 1st dose date and the rest of the schedule fills in every ' +
-      Store.state.settings.dewormIntervalDays + ' days.</div>';
-    return '<div class="schedule">' + sch.map(function (d, i) {
-      var cls = d === next ? 'next' : d < t ? 'past' : '';
-      return '<span class="' + cls + '">#' + (i + 1) + ' ' + esc(Store.fmtDate(d)) + '</span>';
-    }).join('') + '</div>';
+  /* ---------- dewormer & distemper doses ----------
+     One row per dose given (editable date), then a row for the next dose with
+     its due date and an empty "Given on" box. Later doses are shown as estimates. */
+  var fd = function (d) { return esc(Store.fmtDate(d)); };
+  function doseRow(kind, i, dueHTML, value) {
+    var given = !!value;
+    return '<div class="dose-row' + (given ? '' : ' next') + '"><b>#' + (i + 1) + '</b>' +
+      '<span class="dose-due">' + dueHTML + '</span>' +
+      '<label class="dose-given"><span>Given on</span><input type="date" data-' + kind + '-given="' + i + '" value="' + esc(value) + '"></label>' +
+      (given ? '<button class="btn small danger" data-' + kind + '-del="' + i + '" aria-label="Remove dose ' + (i + 1) + '">&times;</button>' :
+        '<button class="btn small" data-' + kind + '-today="' + i + '">Today</button>') + '</div>';
   }
-
+  function dewormHTML() {
+    var g = draft.dewormGiven, sch = Store.dewormSchedule(draft), every = Store.state.settings.dewormIntervalDays, html = '';
+    if (!g.length) html = doseRow('dw', 0, '1st dose', '');
+    sch.forEach(function (d, i) {
+      if (i < g.length) html += doseRow('dw', i, i === 0 ? '1st dose' : 'Was due ' + fd(d.due), d.given);
+      else if (i === g.length) html += doseRow('dw', i, 'Due ' + UI.dueHTML(d.due), '');
+    });
+    var later = sch.slice(g.length + 1);
+    if (later.length) html += '<div class="schedule">Then about: ' + later.map(function (d) { return '<span>#' + d.n + ' ' + fd(d.due) + '</span>'; }).join('') + '</div>';
+    else if (g.length && g.length >= sch.length) html += '<div class="field-hint">All ' + g.length + ' doses given.</div>';
+    return html + '<div class="field-hint">Enter the date each dose was actually given. The next one is due ' + every + ' days after that.</div>';
+  }
   function fvrcpHTML() {
-    if (!draft.fvrcp.length) return '<div class="empty">No FVRCP doses yet.</div>';
-    return draft.fvrcp.map(function (v, i) {
-      return '<div class="list-row"><b>#' + (i + 1) + '</b>' +
-        '<input type="date" class="grow" data-fv-date="' + i + '" value="' + esc(v.date) + '">' +
-        '<label class="check"><input type="checkbox" data-fv-given="' + i + '"' + (v.given ? ' checked' : '') + '>Given</label>' +
-        '<button class="btn small danger" data-fv-del="' + i + '" aria-label="Remove dose">&times;</button></div>';
-    }).join('');
+    var g = draft.fvrcpGiven, sch = Store.fvrcpSchedule(draft), cfg = Store.state.settings, html = '';
+    var win = function (v) { return fd(v.start) + ' – ' + fd(v.end); };
+    if (!g.length) html = doseRow('fv', 0, '1st shot', '');
+    sch.forEach(function (v, i) {
+      if (i < g.length) html += doseRow('fv', i, i === 0 ? '1st shot' : 'Window was ' + win(v), v.given);
+      else if (i === g.length) html += doseRow('fv', i, 'Due ' + UI.rangeHTML(v.start, v.end), '');
+    });
+    var later = sch.slice(g.length + 1);
+    if (later.length) html += '<div class="schedule">Then about: ' + later.map(function (v) { return '<span>#' + v.n + ' ' + win(v) + '</span>'; }).join('') + '</div>';
+    else if (g.length && g.length >= sch.length) html += '<div class="field-hint">All ' + g.length + ' shots given.</div>';
+    return html + '<div class="field-hint">Enter the date each shot was actually given. The next one is due ' + cfg.fvrcpMinDays + '–' + cfg.fvrcpMaxDays + ' days after that.</div>';
+  }
+  function setDose(field, i, val) {
+    var g = (draft[field] || []).slice();
+    if (val) g[i] = val; else g.splice(i, 1);
+    draft[field] = g.filter(Boolean).sort();
+    $('#ke-deworm', root).innerHTML = dewormHTML();
+    $('#ke-fvrcp', root).innerHTML = fvrcpHTML();
   }
 
   function render() {
@@ -171,19 +195,15 @@
         '. Full history is on the Weights tab.' : 'No weigh-ins yet.') + '</div>' +
 
       '<div class="section-title">Dewormer</div>' +
-      '<div class="grid2"><label class="field"><span>1st dewormer dose</span><input type="date" id="ke-dw1" value="' + esc(k.firstDewormer) + '"></label>' +
-      '<label class="field"><span>Next dewormer due</span><input type="date" id="ke-dwnext" value="' + esc(k.dewormerNext || Store.nextDewormer(k)) + '">' +
-      '<div class="field-hint" id="ke-dw-hint">' + (k.dewormerNext ? 'Set by hand. <a href="#" data-act="dwauto">Go back to automatic</a>' : 'Automatic (every ' + s.settings.dewormIntervalDays + ' days). Change it to set your own date.') + '</div></label></div>' +
-      '<div id="ke-schedule">' + scheduleHTML() + '</div>' +
+      '<div id="ke-deworm">' + dewormHTML() + '</div>' +
 
       '<div class="section-title">Spay / neuter appointment</div>' +
       '<div class="grid3"><label class="field"><span>Date</span><input type="date" id="ke-spay" value="' + esc(k.spayDate) + '"></label>' +
       '<label class="field"><span>Time</span><input type="time" id="ke-spaytime" value="' + esc(k.spayTime) + '"></label>' +
       '<label class="field"><span>Notes</span><input type="text" id="ke-spaynotes" value="' + esc(k.spayNotes) + '" placeholder="Clinic, drop-off…"></label></div>' +
 
-      '<div class="section-title">FVRCP vaccines</div>' +
+      '<div class="section-title">Distemper shots (FVRCP)</div>' +
       '<div id="ke-fvrcp">' + fvrcpHTML() + '</div>' +
-      '<button class="btn small" data-act="addfv" style="margin-top:8px">+ Add dose</button>' +
 
       '<div class="section-title">FeLV / FIV test</div>' +
       '<div class="grid3"><label class="field"><span>FeLV</span><select id="ke-felv">' + UI.options(TEST_OPTS.map(function (o) { return { value: o, label: o || 'Not tested' }; }), k.felv) + '</select></label>' +
@@ -228,7 +248,6 @@
     draft.breed = $('#ke-breed', root).value.trim();
     draft.color = $('#ke-color', root).value.trim();
     draft.intakeDate = $('#ke-intake', root).value;
-    draft.firstDewormer = $('#ke-dw1', root).value;
     draft.spayDate = $('#ke-spay', root).value;
     draft.spayTime = $('#ke-spaytime', root).value;
     draft.spayNotes = $('#ke-spaynotes', root).value.trim();
@@ -236,15 +255,7 @@
     draft.fiv = $('#ke-fiv', root).value;
     draft.testDate = $('#ke-testdate', root).value;
     draft.notes = $('#ke-notes', root).value;
-    $all('[data-fv-date]', root).forEach(function (inp) { draft.fvrcp[+inp.getAttribute('data-fv-date')].date = inp.value; });
-    $all('[data-fv-given]', root).forEach(function (inp) { draft.fvrcp[+inp.getAttribute('data-fv-given')].given = inp.checked; });
-  }
-
-  function refreshSchedule() {
-    $('#ke-schedule', root).innerHTML = scheduleHTML();
-    var hint = $('#ke-dw-hint', root);
-    hint.innerHTML = draft.dewormerNext ? 'Set by hand. <a href="#" data-act="dwauto">Go back to automatic</a>' :
-      'Automatic (every ' + Store.state.settings.dewormIntervalDays + ' days). Change it to set your own date.';
+    // Dewormer and distemper dates are written to the draft as soon as they change.
   }
 
   function bind() {
@@ -259,14 +270,10 @@
       this.value = v;
       $('#ke-cnum-err', root).textContent = v && !Store.CNUM_RE.test(v) ? 'Expected a format like c123-26' : '';
     });
-    $('#ke-dw1', root).addEventListener('change', function () {
-      draft.firstDewormer = this.value;
-      if (!draft.dewormerNext) $('#ke-dwnext', root).value = Store.nextDewormer(draft);
-      refreshSchedule();
-    });
-    $('#ke-dwnext', root).addEventListener('change', function () {
-      draft.dewormerNext = this.value;
-      refreshSchedule();
+    root.addEventListener('change', function (e) {
+      var t = e.target;
+      if (t.hasAttribute('data-dw-given')) setDose('dewormGiven', +t.getAttribute('data-dw-given'), t.value);
+      else if (t.hasAttribute('data-fv-given')) setDose('fvrcpGiven', +t.getAttribute('data-fv-given'), t.value);
     });
     $('#ke-collar-custom', root).addEventListener('change', onCustomCollar);
     root.addEventListener('click', onClick);
@@ -279,27 +286,22 @@
     if (tabBtn) { if (!tabBtn.disabled) showPane(tabBtn.getAttribute('data-pane')); return; }
     var docRow = e.target.closest('[data-doc]');
     if (docRow) { stash(); Documents.openView(docRow.getAttribute('data-doc'), comeBack); return; }
-    var t = e.target.closest('[data-act],[data-fv-del]');
+    var dose = e.target.closest('[data-dw-del],[data-fv-del],[data-dw-today],[data-fv-today]');
+    if (dose) {
+      var a = ['data-dw-del', 'data-fv-del', 'data-dw-today', 'data-fv-today'].filter(function (n) { return dose.hasAttribute(n); })[0];
+      var field = a.indexOf('-dw-') !== -1 ? 'dewormGiven' : 'fvrcpGiven';
+      var idx = +dose.getAttribute(a);
+      if (a.slice(-3) === 'del') {
+        if (confirm('Remove dose #' + (idx + 1) + '?')) setDose(field, idx, '');
+      } else setDose(field, idx, Store.today());
+      return;
+    }
+    var t = e.target.closest('[data-act]');
     if (!t) return;
     if (t.getAttribute('data-act') === 'adddoc') { stash(); Documents.openAdd(draft.id, comeBack); return; }
     if (t.getAttribute('data-act') === 'copyfrom') { copyFrom($('#ke-copyfrom', root).value); return; }
-    if (t.hasAttribute('data-fv-del')) {
-      collect(); draft.fvrcp.splice(+t.getAttribute('data-fv-del'), 1);
-      $('#ke-fvrcp', root).innerHTML = fvrcpHTML();
-      return;
-    }
     var act = t.getAttribute('data-act');
-    if (act === 'dwauto') {
-      e.preventDefault();
-      draft.dewormerNext = '';
-      $('#ke-dwnext', root).value = Store.nextDewormer(draft);
-      refreshSchedule();
-    } else if (act === 'addfv') {
-      collect();
-      var last = draft.fvrcp.length ? draft.fvrcp[draft.fvrcp.length - 1].date : '';
-      draft.fvrcp.push({ date: last ? Store.addDays(last, +Store.state.settings.fvrcpIntervalDays || 21) : Store.today(), given: false });
-      $('#ke-fvrcp', root).innerHTML = fvrcpHTML();
-    } else if (act === 'rotate') {
+    if (act === 'rotate') {
       collect();
       UI.rotatePhoto(draft.photo, function (url) { draft.photo = url; render(); });
     } else if (act === 'nophoto') {
@@ -336,7 +338,7 @@
     isNew = !existing;
     pane = 'info'; pendingWeight = null;
     draft =JSON.parse(JSON.stringify(existing || Store.newKitten(stageId)));
-    draft.fvrcp = draft.fvrcp || [];
+    draft.dewormGiven = draft.dewormGiven || []; draft.fvrcpGiven = draft.fvrcpGiven || [];
     render();
     if (!isNew) {
       var w = Store.getWeight(draft.id, Store.today());

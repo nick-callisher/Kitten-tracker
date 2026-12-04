@@ -1,4 +1,4 @@
-/* Month calendar. Spay/neuter, dewormer and FVRCP dates come straight from the
+/* Month calendar. Spay/neuter, dewormer and distemper dates come straight from the
    kitten cards, so editing in either place updates both. Manual events are
    stored separately and can optionally be tied to a kitten. */
 (function () {
@@ -95,8 +95,9 @@
     function updateHint() {
       var l = linked();
       $('#ev-link-hint', root).textContent = l === 'spay' ? 'This sets the spay/neuter appointment on the kitten\'s card.' :
-        l === 'deworm' ? 'This sets the next dewormer date on the kitten\'s card; later doses follow every ' + Store.state.settings.dewormIntervalDays + ' days.' :
-        l === 'fvrcp' ? 'This adds an FVRCP dose to the kitten\'s card.' : '';
+        l === 'deworm' ? 'This records a dewormer dose given on this date on the kitten\'s card. The next dose is due ' + Store.state.settings.dewormIntervalDays + ' days later.' :
+        l === 'fvrcp' ? 'This records a distemper shot given on this date on the kitten\'s card. The next one is due ' +
+          Store.state.settings.fvrcpMinDays + '–' + Store.state.settings.fvrcpMaxDays + ' days later.' : '';
       $('#ev-title-wrap', root).style.display = l ? 'none' : '';
     }
     $('#ev-type', root).addEventListener('change', updateHint);
@@ -134,12 +135,13 @@
     if (type === 'spay') {
       if (k.spayDate && k.spayDate !== ev.date && !confirm(k.name + ' already has a spay/neuter appointment on ' + Store.fmtDate(k.spayDate) + '. Replace it?')) return;
       k.spayDate = ev.date; k.spayTime = ev.time; if (ev.notes) k.spayNotes = ev.notes;
-    } else if (type === 'deworm') {
-      if (!k.firstDewormer) k.firstDewormer = ev.date; else k.dewormerNext = ev.date;
     } else {
-      k.fvrcp = k.fvrcp || [];
-      k.fvrcp.push({ date: ev.date, given: false });
-      k.fvrcp.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      var field = type === 'deworm' ? 'dewormGiven' : 'fvrcpGiven';
+      var list = (k[field] || []).slice();
+      if (list.indexOf(ev.date) !== -1) { alert('That date is already recorded on ' + (k.name || 'the kitten') + '\'s card.'); return; }
+      if (ev.date > Store.today() && !confirm('That date is in the future. Record it as given anyway?')) return;
+      list.push(ev.date);
+      k[field] = list.sort();
     }
     Store.save(); UI.closeModal(); UI.toast('Added to ' + (k.name || 'kitten') + '\'s card');
   }
@@ -147,17 +149,15 @@
   // Event that lives on a kitten card.
   function openLinked(e) {
     var k = Store.getKitten(e.kittenId);
-    if (e.source === 'deworm') { KittenEditor.open(k.id); return; }
-    var isSpay = e.source === 'spay';
-    var fv = isSpay ? null : k.fvrcp[e.index];
+    // Dewormer and distemper doses are recorded on the card itself.
+    if (e.source !== 'spay') { KittenEditor.open(k.id); return; }
     var root = UI.openModal(
-      '<div class="modal-head"><h2>' + (isSpay ? 'Spay/neuter' : 'FVRCP #' + (e.index + 1)) + ' — ' + esc(Store.kittenLabel(k)) + '</h2>' +
+      '<div class="modal-head"><h2>Spay/neuter — ' + esc(Store.kittenLabel(k)) + '</h2>' +
       '<button class="btn" data-x>Close</button></div>' +
       '<p class="field-hint">This appointment is saved on the kitten\'s card. Changes here update the card too.</p>' +
       '<div class="grid2"><label class="field"><span>Date</span><input type="date" id="ln-date" value="' + esc(e.date) + '"></label>' +
-      (isSpay ? '<label class="field"><span>Time</span><input type="time" id="ln-time" value="' + esc(k.spayTime) + '"></label>' :
-        '<label class="field check" style="margin-top:22px"><input type="checkbox" id="ln-given"' + (fv.given ? ' checked' : '') + '>Given</label>') + '</div>' +
-      (isSpay ? '<label class="field"><span>Notes</span><input type="text" id="ln-notes" value="' + esc(k.spayNotes) + '"></label>' : '') +
+      '<label class="field"><span>Time</span><input type="time" id="ln-time" value="' + esc(k.spayTime) + '"></label></div>' +
+      '<label class="field"><span>Notes</span><input type="text" id="ln-notes" value="' + esc(k.spayNotes) + '"></label>' +
       '<div class="modal-foot"><button class="btn primary" data-save>Save</button><button class="btn" data-card>Open kitten card</button>' +
       '<span class="spacer"></span><button class="btn danger" data-del>Remove</button></div>');
     root.addEventListener('click', function (ev) {
@@ -165,14 +165,13 @@
       if (ev.target.closest('[data-card]')) { UI.closeModal(); KittenEditor.open(k.id); return; }
       if (ev.target.closest('[data-del]')) {
         if (!confirm('Remove this appointment from ' + (k.name || 'the kitten') + '\'s card?')) return;
-        if (isSpay) { k.spayDate = ''; k.spayTime = ''; } else k.fvrcp.splice(e.index, 1);
+        k.spayDate = ''; k.spayTime = '';
         Store.save(); UI.closeModal(); return;
       }
       if (!ev.target.closest('[data-save]')) return;
       var d = $('#ln-date', root).value;
       if (!d) { alert('Please pick a date.'); return; }
-      if (isSpay) { k.spayDate = d; k.spayTime = $('#ln-time', root).value; k.spayNotes = $('#ln-notes', root).value.trim(); }
-      else { fv.date = d; fv.given = $('#ln-given', root).checked; }
+      k.spayDate = d; k.spayTime = $('#ln-time', root).value; k.spayNotes = $('#ln-notes', root).value.trim();
       Store.save(); UI.closeModal(); UI.toast('Saved to card');
     });
   }

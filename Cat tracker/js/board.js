@@ -37,7 +37,7 @@
     else if (k.spayDate) rows += '<div><span class="lbl">Spay/neuter</span>' + UI.dueHTML(k.spayDate) + '</div>';
     else if (tracked) rows += '<div><span class="lbl">Spay/neuter</span><span class="pill ok">Not booked</span></div>';
     var fv = Store.nextFvrcp(k);
-    if (fv && tracked) rows += '<div><span class="lbl">FVRCP</span>' + UI.dueHTML(fv) + '</div>';
+    if (fv && tracked) rows += '<div><span class="lbl">Distemper #' + fv.n + '</span>' + UI.rangeHTML(fv.start, fv.end) + '</div>';
     return '<div class="card' + (lum > 0.85 ? ' pale' : lum < 0.15 ? ' deep' : '') + '" data-id="' + k.id + '" style="--kc:' + Store.kittenColor(k) + '">' +
       '<div class="card-top"><div class="card-photo">' + UI.photoHTML(k) + '</div>' +
       '<div class="card-main"><div class="card-name">' + esc(k.name || 'Unnamed') + '</div>' +

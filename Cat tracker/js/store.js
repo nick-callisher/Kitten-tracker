@@ -30,7 +30,9 @@
         unit: 'lb',              // lb | lboz | oz | g | kg
         dewormIntervalDays: 14,
         dewormDoses: 6,          // total doses shown in the schedule
-        fvrcpIntervalDays: 21,
+        fvrcpMinDays: 14,        // next distemper shot window opens this many days after the last one
+        fvrcpMaxDays: 21,        // ...and closes this many days after
+        fvrcpDoses: 3,
         dueSoonDays: 3,
         chartStageId: home,
         weekStart: 0,            // 0 = Sunday, 1 = Monday
@@ -42,7 +44,7 @@
         apptTypes: [
           { id: 'spay', name: 'Spay/neuter', color: '#d03b3b' },
           { id: 'deworm', name: 'Dewormer', color: '#1baf7a' },
-          { id: 'fvrcp', name: 'FVRCP vaccine', color: '#6250d6' },
+          { id: 'fvrcp', name: 'Distemper (FVRCP)', color: '#6250d6' },
           { id: 'vet', name: 'Vet visit', color: '#2a78d6' },
           { id: 'other', name: 'Other', color: '#7a7974' }
         ]
@@ -81,7 +83,35 @@
       if (s.settings[k] === undefined) s.settings[k] = d.settings[k];
     }
     if (!findStage(s, s.settings.chartStageId)) s.settings.chartStageId = s.stages[0].id;
+    delete s.settings.fvrcpIntervalDays;
+    (s.settings.apptTypes || []).forEach(function (t) {
+      if (t.id === 'fvrcp' && t.name === 'FVRCP vaccine') t.name = 'Distemper (FVRCP)';
+    });
+    s.kittens.forEach(function (k) { migrateKitten(k, s.settings); });
     return s;
+  }
+
+  // v10: doses are now recorded by the date they were actually given.
+  function migrateKitten(k, cfg) {
+    if (!k.dewormGiven) {
+      // The old schedule treated every past dose as given; keep that.
+      var given = [];
+      if (k.firstDewormer || k.dewormerNext) {
+        var interval = +cfg.dewormIntervalDays || 14, total = Math.max(1, +cfg.dewormDoses || 6), t = today();
+        var d = k.dewormerNext || addDays(k.firstDewormer, interval);
+        if (k.firstDewormer) given.push(k.firstDewormer);
+        while (given.length < total && d < t) {
+          if (!k.firstDewormer || d > k.firstDewormer) given.push(d);
+          d = addDays(d, interval);
+        }
+      }
+      k.dewormGiven = given;
+    }
+    if (!k.fvrcpGiven) {
+      k.fvrcpGiven = (k.fvrcp || []).filter(function (v) { return v.given && v.date; })
+        .map(function (v) { return v.date; }).sort();
+    }
+    delete k.firstDewormer; delete k.dewormerNext; delete k.fvrcp;
   }
 
   function findStage(s, id) {
@@ -190,9 +220,9 @@
       order: Date.now(),
       name: '', cNumber: '', gender: '', breed: '', color: '',
       photo: '', intakeDate: today(),
-      firstDewormer: '', dewormerNext: '',
+      dewormGiven: [],      // dates each dewormer dose was actually given, in order
       spayDate: '', spayTime: '', spayNotes: '',
-      fvrcp: [],            // [{ date, given }]
+      fvrcpGiven: [],       // dates each distemper (FVRCP) shot was actually given, in order
       felv: '', fiv: '', testDate: '',
       notes: '',
       colorSlot: pickColorSlot(),
@@ -292,34 +322,58 @@
     return v;
   }
 
-  /* ---------- dewormer schedule ---------- */
-  // First dose date, then every N days. Typing a "next due" date by hand
-  // moves the rest of the schedule to follow from that date.
+  /* ---------- dewormer schedule ----------
+     Each dose is due N days after the date the previous dose was ACTUALLY given.
+     Doses further out are estimates that move as real dates are entered.
+     Returns [{ n, given: 'YYYY-MM-DD' | '', due }]. Empty until dose #1 is given. */
   function dewormSchedule(k) {
-    var s = state.settings, out = [];
-    if (!k.firstDewormer && !k.dewormerNext) return out;
-    var interval = +s.dewormIntervalDays || 14, total = Math.max(1, +s.dewormDoses || 6);
-    if (k.firstDewormer) out.push(k.firstDewormer);
-    var d = k.dewormerNext || addDays(k.firstDewormer, interval);
-    while (out.length < total) {
-      if (!k.firstDewormer || d > k.firstDewormer) out.push(d);
-      d = addDays(d, interval);
+    var s = state.settings, g = (k.dewormGiven || []).filter(Boolean), out = [];
+    if (!g.length) return out;
+    var interval = +s.dewormIntervalDays || 14, total = Math.max(+s.dewormDoses || 6, g.length);
+    for (var i = 0; i < total; i++) {
+      var due = i === 0 ? g[0] : addDays(g[i - 1] || out[i - 1].due, interval);
+      out.push({ n: i + 1, given: g[i] || '', due: due });
     }
     return out;
   }
+  // Due date of the next dose not yet given ('' if none).
   function nextDewormer(k) {
-    var t = today(), sch = dewormSchedule(k);
-    for (var i = 0; i < sch.length; i++) {
-      // first dose itself counts as given
-      if (i === 0 && k.firstDewormer && sch[0] === k.firstDewormer) continue;
-      if (sch[i] >= t) return sch[i];
-    }
+    var sch = dewormSchedule(k);
+    for (var i = 0; i < sch.length; i++) if (!sch[i].given) return sch[i].due;
     return '';
   }
+
+  /* ---------- distemper (FVRCP) schedule ----------
+     Shot #1 on the date given; each later shot is due in a window from
+     min to max days after the previous shot was actually given.
+     Returns [{ n, given, start, end }]. */
+  function fvrcpSchedule(k) {
+    var s = state.settings, g = (k.fvrcpGiven || []).filter(Boolean), out = [];
+    if (!g.length) return out;
+    var lo = +s.fvrcpMinDays || 14, hi = Math.max(lo, +s.fvrcpMaxDays || 21);
+    var total = Math.max(+s.fvrcpDoses || 3, g.length);
+    for (var i = 0; i < total; i++) {
+      var start, end;
+      if (i === 0) { start = end = g[0]; }
+      else if (g[i - 1]) { start = addDays(g[i - 1], lo); end = addDays(g[i - 1], hi); }
+      else { start = addDays(out[i - 1].start, lo); end = addDays(out[i - 1].end, hi); }
+      out.push({ n: i + 1, given: g[i] || '', start: start, end: end });
+    }
+    return out;
+  }
+  // { n, start, end } of the next shot not yet given, or null.
   function nextFvrcp(k) {
-    var due = (k.fvrcp || []).filter(function (v) { return v.date && !v.given; })
-      .map(function (v) { return v.date; }).sort();
-    return due[0] || '';
+    var sch = fvrcpSchedule(k);
+    for (var i = 0; i < sch.length; i++) if (!sch[i].given) return sch[i];
+    return null;
+  }
+  // Status for a date window: overdue after it closes, 'soon' once it's near or open.
+  function rangeStatus(start, end) {
+    if (!start) return '';
+    var t = today();
+    if (t > end) return 'over';
+    if (daysBetween(t, start) <= (+state.settings.dueSoonDays || 0)) return 'soon';
+    return 'ok';
   }
 
   // 'over' | 'soon' | 'ok' | ''
@@ -374,16 +428,20 @@
       var label = kittenLabel(k);
       if (k.spayDate) add({ source: 'spay', type: 'spay', date: k.spayDate, time: k.spayTime,
         title: 'Spay/neuter: ' + label, kittenId: k.id, notes: k.spayNotes });
-      if (isTracked(k)) {
-        var sch = dewormSchedule(k);
-        sch.forEach(function (d, i) {
-          add({ source: 'deworm', type: 'deworm', date: d, time: '', kittenId: k.id,
-            title: 'Dewormer #' + (i + 1) + ': ' + label });
-        });
-      }
-      (k.fvrcp || []).forEach(function (v, i) {
-        if (v.date) add({ source: 'fvrcp', type: 'fvrcp', date: v.date, time: '', kittenId: k.id,
-          index: i, given: v.given, title: 'FVRCP #' + (i + 1) + (v.given ? ' (given)' : '') + ': ' + label });
+      var tracked = isTracked(k);
+      // Given doses always show; upcoming ones only for stages with reminders on.
+      dewormSchedule(k).forEach(function (d) {
+        if (d.given) add({ source: 'deworm', type: 'deworm', date: d.given, time: '', kittenId: k.id, given: true,
+          title: 'Dewormer #' + d.n + ' given: ' + label });
+        else if (tracked) add({ source: 'deworm', type: 'deworm', date: d.due, time: '', kittenId: k.id,
+          title: 'Dewormer #' + d.n + ' due: ' + label });
+      });
+      fvrcpSchedule(k).forEach(function (v) {
+        if (v.given) add({ source: 'fvrcp', type: 'fvrcp', date: v.given, time: '', kittenId: k.id, given: true,
+          title: 'Distemper #' + v.n + ' given: ' + label });
+        else if (tracked) add({ source: 'fvrcp', type: 'fvrcp', date: v.start, time: '', kittenId: k.id,
+          notes: 'Window: ' + fmtDate(v.start) + ' – ' + fmtDate(v.end),
+          title: 'Distemper #' + v.n + ' due (' + fmtDate(v.start) + '–' + fmtDate(v.end) + '): ' + label });
       });
     });
     state.events.forEach(function (e) {
@@ -462,7 +520,8 @@
     newKitten: newKitten, getKitten: getKitten, upsertKitten: upsertKitten, deleteKitten: deleteKitten,
     kittensInStage: kittensInStage, kittenLabel: kittenLabel, kittenColor: kittenColor, COLLAR_COLORS: COLLAR_COLORS, collarName: collarName, luminance: luminance, isTracked: isTracked,
     CNUM_RE: CNUM_RE, normalizeCNumber: normalizeCNumber,
-    dewormSchedule: dewormSchedule, nextDewormer: nextDewormer, nextFvrcp: nextFvrcp, dueStatus: dueStatus,
+    dewormSchedule: dewormSchedule, nextDewormer: nextDewormer, fvrcpSchedule: fvrcpSchedule, nextFvrcp: nextFvrcp,
+    dueStatus: dueStatus, rangeStatus: rangeStatus,
     // weights
     weightsFor: weightsFor, getWeight: getWeight, setWeight: setWeight, latestWeights: latestWeights,
     // documents
