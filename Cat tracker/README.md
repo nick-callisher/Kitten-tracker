@@ -44,6 +44,9 @@ and keep the copy in Notes, Files or an email to yourself. **Import backup** res
 - `js/docs-db.js` – stores document files in IndexedDB
 - `js/settings.js` – settings tab
 
-When you change any file, bump the `?v=` number on the script and stylesheet links in `index.html`
+- `sw.js` – offline support: saves a copy of the app on the device (your data is stored separately and never touched)
+- `js/vendor/pdfjs/` – PDF.js 2.6.347 (ES5 build), bundled so PDFs open offline
+
+When you change any file, bump the `<meta name="app-version">` number and the `?v=` number on the script and stylesheet links in `index.html`
 so the iPad loads the new version instead of a cached copy.
 - `js/app.js` – tabs and alerts
