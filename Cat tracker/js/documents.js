@@ -3,7 +3,8 @@
 (function () {
   'use strict';
   var esc = UI.esc, $ = UI.$;
-  var PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@2.6.347/es5/build/';
+  // PDF.js 2.6.347 (ES5 build for old Safari), bundled with the app so PDFs open offline.
+  var PDFJS = 'js/vendor/pdfjs/';
   var ACCEPT = 'image/*,application/pdf,.pdf,.doc,.docx,.txt,.rtf,.xls,.xlsx,.csv';
   var MAX_MB = 15;
   var filter = { kitten: '', category: '', q: '' };
@@ -220,7 +221,7 @@
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
         resolve(window.pdfjsLib);
       };
-      s.onerror = function () { pdfLoading = null; reject(new Error('Could not load the PDF viewer (are you online?)')); };
+      s.onerror = function () { pdfLoading = null; reject(new Error('Could not load the PDF viewer. Open the app once while online so it can save a copy.')); };
       document.head.appendChild(s);
     });
     return pdfLoading;

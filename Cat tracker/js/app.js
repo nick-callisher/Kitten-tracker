@@ -105,7 +105,22 @@
     checkForUpdate(false);
   });
 
-  window.App = { applyDisplay: applyDisplay, show: show, checkForUpdate: checkForUpdate, version: VERSION };
+  /* ---------- offline ---------- */
+  // sw.js keeps a copy of the app on this device so it opens without internet.
+  function offlineStatus() {
+    if (!('serviceWorker' in navigator)) return 'unsupported';
+    return navigator.serviceWorker.controller ? 'ready' : 'pending';
+  }
+  if ('serviceWorker' in navigator && /^https:|^http:\/\/localhost/.test(location.href)) {
+    navigator.serviceWorker.register('sw.js').then(function () {
+      return navigator.serviceWorker.ready;
+    }).then(function () {
+      if (current === 'settings') Settings.render();
+    })['catch'](function (e) { console.warn('Offline support unavailable', e); });
+    navigator.serviceWorker.addEventListener('controllerchange', function () { if (current === 'settings') Settings.render(); });
+  }
+
+  window.App = { applyDisplay: applyDisplay, show: show, checkForUpdate: checkForUpdate, version: VERSION, offlineStatus: offlineStatus };
   setTimeout(function () { checkForUpdate(false); }, 1500);
 
   applyDisplay();

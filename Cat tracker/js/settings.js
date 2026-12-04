@@ -101,6 +101,11 @@
 
       '<div class="set-card"><h2>App version ' + esc(App.version) + '</h2><p class="desc">The app checks for updates each time you open it. ' +
       'Updating never touches your kittens, weights or documents.</p>' +
+      '<p class="desc">' + ({
+        ready: '&#10004; <b>Works offline.</b> A copy of the app is saved on this device.',
+        pending: '<b>Saving a copy for offline use…</b> Keep the app open a moment while online. If this stays, close and reopen the app.',
+        unsupported: 'This browser can\'t save the app for offline use.'
+      })[App.offlineStatus()] + '</p>' +
       '<button class="btn" data-act="update-check">Check for updates</button></div>';
   }
 
